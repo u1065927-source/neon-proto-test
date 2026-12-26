@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neon prototype — FICTIONAL</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; line-height: 1.45; }
+  .banner { background: #fff3cd; border: 2px solid #b58900; padding: 10px; border-radius: 8px; }
+  label { display: block; margin-top: 12px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px; }
+  button { padding: 12px 16px; margin: 10px 6px 0 0; font-size: 16px; }
+  pre { background: #111; color: #eee; padding: 12px; border-radius: 8px;
+        white-space: pre-wrap; word-break: break-word; min-height: 120px; }
+</style>
+</head>
+<body>
+<div class="banner"><strong>DEMO — FICTIONAL FIGURES ONLY.</strong>
+Neon sign-in / isolation prototype. Build: <strong>neon-proto-v1</strong></div>
+
+<p id="configStatus"></p>
+
+<label for="name">Name (sign-up only)</label>
+<input id="name" autocomplete="name" value="Fictional Test User">
+<label for="email">Email</label>
+<input id="email" type="email" autocomplete="email" placeholder="proto-a@example.com">
+<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password">
+
+<div>
+  <button id="signUpBtn" type="button">Sign up</button>
+  <button id="signInBtn" type="button">Sign in</button>
+  <button id="whoBtn" type="button">Who am I?</button>
+  <button id="rowsBtn" type="button">List my prototype rows</button>
+  <button id="anonBtn" type="button">Anonymous rows test</button>
+  <button id="signOutBtn" type="button">Sign out</button>
+</div>
+
+<h2>Result / errors</h2>
+<pre id="out">Loading…</pre>
+
+<script>
+'use strict';
+/* =====================================================================
+   PARENT: fill these two public URLs from the Neon console, then publish.
+   AUTH_URL     = Settings > Better Auth > Project Info > Auth URL
+                  e.g. https://ep-xxxx.neonauth.c-2.eu-central-1.aws.neon.tech/neondb/auth
+   DATA_API_URL = Postgres database > Data API > API tab > API URL
+                  e.g. https://ep-xxxx.apirest.c-2.eu-central-1.aws.neon.tech/neondb/rest/v1
+   These are public endpoints, not secrets. Never put a database
+   password, connection string or API key in this page.
+   ===================================================================== */
+const AUTH_URL = 'https://ep-summer-flower-bgm343g0.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
+const DATA_API_URL = 'https://ep-summer-flower-bgm343g0.apirest.c-9.eu-central-1.aws.neon.tech/neondb/rest/v1';
+
+const out = document.getElementById('out');
+const configStatus = document.getElementById('configStatus');
+const configured = !AUTH_URL.includes('PASTE_') && !DATA_API_URL.includes('PASTE_');
+configStatus.textContent = configured
+  ? 'Config: AUTH_URL and DATA_API_URL are set.'
+  : 'Config NOT set: parent must paste AUTH_URL and DATA_API_URL at the top of the script.';
+
+function show(label, value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  out.textContent = label + '\n' + text;
+}
+function showError(label, err) {
+  show(label + ' — ERROR', String((err && err.message) || err));
+}
+function fields() {
+  return {
+    name: document.getElementById('name').value.trim(),
+    email: document.getElementById('email').value.trim(),
+    password: document.getElementById('password').value
+  };
+}
+async function readBody(res) {
+  const text = await res.text();
+  try { return JSON.parse(text); } catch (e) { return text; }
+}
+/* Managed Better Auth is a REST API; the session is an HTTP-only cookie
+   on the Neon auth domain, so every auth fetch needs credentials:'include'
+   from this different (GitHub Pages) origin. That cross-domain cookie is
+   exactly what this prototype is testing. */
+async function authFetch(path, options) {
+  const res = await fetch(AUTH_URL.replace(/\/$/, '') + path, Object.assign({
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }
+  }, options || {}));
+  const body = await readBody(res);
+  return { status: res.status, ok: res.ok, body: body,
+           jwtHeader: res.headers.get('set-auth-jwt') };
+}
+async function getJwt() {
+  // Preferred: /token returns { token } for the signed-in session.
+  const t = await authFetch('/token', { method: 'GET' });
+  if (t.ok && t.body && t.body.token) return t.body.token;
+  // Fallback: get-session carries the JWT in the Set-Auth-Jwt header
+  // (browser may hide it if CORS does not expose it — shown in errors).
+  const s = await authFetch('/get-session', { method: 'GET' });
+  if (s.jwtHeader) return s.jwtHeader;
+  if (s.body && s.body.session && s.body.session.token) return s.body.session.token;
+  throw new Error('No JWT available. /token status ' + t.status +
+    ', /get-session status ' + s.status + '. Are you signed in?');
+}
+
+document.getElementById('signUpBtn').addEventListener('click', async () => {
+  try {
+    const f = fields();
+    const r = await authFetch('/sign-up/email', {
+      method: 'POST',
+      body: JSON.stringify({ name: f.name, email: f.email, password: f.password })
+    });
+    show('Sign up → HTTP ' + r.status, r.body);
+  } catch (e) { showError('Sign up', e); }
+});
+
+document.getElementById('signInBtn').addEventListener('click', async () => {
+  try {
+    const f = fields();
+    const r = await authFetch('/sign-in/email', {
+      method: 'POST',
+      body: JSON.stringify({ email: f.email, password: f.password, rememberMe: true })
+    });
+    show('Sign in → HTTP ' + r.status, r.body);
+  } catch (e) { showError('Sign in', e); }
+});
+
+document.getElementById('whoBtn').addEventListener('click', async () => {
+  try {
+    const r = await authFetch('/get-session', { method: 'GET' });
+    show('Who am I? → HTTP ' + r.status +
+      ' (null/empty body = not signed in)', r.body);
+  } catch (e) { showError('Who am I?', e); }
+});
+
+document.getElementById('rowsBtn').addEventListener('click', async () => {
+  try {
+    const jwt = await getJwt();
+    const url = DATA_API_URL.replace(/\/$/, '') +
+      '/prototype_accounts?select=name,balance_pence,household_id&order=name';
+    const res = await fetch(url, {
+      headers: { 'Authorization': 'Bearer ' + jwt,
+                 'Content-Type': 'application/json' }
+    });
+    show('My prototype rows → HTTP ' + res.status +
+      ' (expect ONLY your fictional household)', await readBody(res));
+  } catch (e) { showError('List rows', e); }
+});
+
+document.getElementById('anonBtn').addEventListener('click', async () => {
+  try {
+    const url = DATA_API_URL.replace(/\/$/, '') +
+      '/prototype_accounts?select=name,balance_pence';
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' }
+    });
+    show('Anonymous rows test → HTTP ' + res.status +
+      ' (expect 401 or empty — never rows)', await readBody(res));
+  } catch (e) { showError('Anonymous test', e); }
+});
+
+document.getElementById('signOutBtn').addEventListener('click', async () => {
+  try {
+    const r = await authFetch('/sign-out', { method: 'POST', body: '{}' });
+    show('Sign out → HTTP ' + r.status, r.body);
+  } catch (e) { showError('Sign out', e); }
+});
+
+// On load: report whether a session already exists (persistence test
+// after closing and reopening the page/browser).
+(async () => {
+  if (!configured) { show('Not configured yet', configStatus.textContent); return; }
+  try {
+    const r = await authFetch('/get-session', { method: 'GET' });
+    show('On load, session check → HTTP ' + r.status, r.body);
+  } catch (e) { showError('On-load session check', e); }
+})();
+</script>
+</body>
+</html>
