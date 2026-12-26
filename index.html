@@ -16,7 +16,7 @@
 </head>
 <body>
 <div class="banner"><strong>DEMO — FICTIONAL FIGURES ONLY.</strong>
-Neon sign-in / isolation prototype. Build: <strong>neon-proto-v1</strong></div>
+Neon sign-in / isolation prototype. Build: <strong>neon-proto-v2</strong></div>
 
 <p id="configStatus"></p>
 
@@ -91,17 +91,22 @@ async function authFetch(path, options) {
   return { status: res.status, ok: res.ok, body: body,
            jwtHeader: res.headers.get('set-auth-jwt') };
 }
+function jwtDiag(jwt, source) {
+  try {
+    const payload = JSON.parse(atob(jwt.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+    return { source: source, sub_prefix: String(payload.sub||'').slice(0,8),
+             sub_len: String(payload.sub||'').length, role: payload.role||null,
+             aud: payload.aud||null, exp: payload.exp||null };
+  } catch (e) { return { source: source, decode_error: String(e), token_len: jwt.length }; }
+}
 async function getJwt() {
-  // Preferred: /token returns { token } for the signed-in session.
   const t = await authFetch('/token', { method: 'GET' });
-  if (t.ok && t.body && t.body.token) return t.body.token;
-  // Fallback: get-session carries the JWT in the Set-Auth-Jwt header
-  // (browser may hide it if CORS does not expose it — shown in errors).
+  if (t.ok && t.body && t.body.token)
+    return { jwt: t.body.token, diag: jwtDiag(t.body.token, '/token') };
   const s = await authFetch('/get-session', { method: 'GET' });
-  if (s.jwtHeader) return s.jwtHeader;
-  if (s.body && s.body.session && s.body.session.token) return s.body.session.token;
-  throw new Error('No JWT available. /token status ' + t.status +
-    ', /get-session status ' + s.status + '. Are you signed in?');
+  if (s.jwtHeader) return { jwt: s.jwtHeader, diag: jwtDiag(s.jwtHeader, 'set-auth-jwt header') };
+  throw new Error('No JWT. /token HTTP ' + t.status + ' body ' +
+    JSON.stringify(t.body).slice(0,300) + ' ; /get-session HTTP ' + s.status);
 }
 
 document.getElementById('signUpBtn').addEventListener('click', async () => {
@@ -136,7 +141,7 @@ document.getElementById('whoBtn').addEventListener('click', async () => {
 
 document.getElementById('rowsBtn').addEventListener('click', async () => {
   try {
-    const jwt = await getJwt();
+    const got = await getJwt(); const jwt = got.jwt;
     const url = DATA_API_URL.replace(/\/$/, '') +
       '/prototype_accounts?select=name,balance_pence,household_id&order=name';
     const res = await fetch(url, {
@@ -144,7 +149,8 @@ document.getElementById('rowsBtn').addEventListener('click', async () => {
                  'Content-Type': 'application/json' }
     });
     show('My prototype rows → HTTP ' + res.status +
-      ' (expect ONLY your fictional household)', await readBody(res));
+      ' (expect ONLY your fictional household)',
+      { token_diag: got.diag, rows: await readBody(res) });
   } catch (e) { showError('List rows', e); }
 });
 
