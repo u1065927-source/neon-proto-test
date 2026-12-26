@@ -16,7 +16,7 @@
 </head>
 <body>
 <div class="banner"><strong>DEMO — FICTIONAL FIGURES ONLY.</strong>
-Neon sign-in / isolation prototype. Build: <strong>neon-proto-v2</strong></div>
+Neon sign-in / isolation prototype. Build: <strong>neon-proto-v3</strong></div>
 
 <p id="configStatus"></p>
 
@@ -32,6 +32,8 @@ Neon sign-in / isolation prototype. Build: <strong>neon-proto-v2</strong></div>
   <button id="signInBtn" type="button">Sign in</button>
   <button id="whoBtn" type="button">Who am I?</button>
   <button id="rowsBtn" type="button">List my prototype rows</button>
+  <button id="txRowsBtn" type="button">List my prototype transactions</button>
+  <button id="txAnonBtn" type="button">Anonymous transactions test</button>
   <button id="anonBtn" type="button">Anonymous rows test</button>
   <button id="signOutBtn" type="button">Sign out</button>
 </div>
@@ -172,6 +174,34 @@ document.getElementById('signOutBtn').addEventListener('click', async () => {
     show('Sign out → HTTP ' + r.status, r.body);
   } catch (e) { showError('Sign out', e); }
 });
+
+document.getElementById('txRowsBtn').addEventListener('click', async () => {
+  try {
+    const got = await getJwt();
+    const url = DATA_API_URL.replace(/\/$/, '') +
+      '/prototype_transactions?select=emma_id,tx_date,amount_pence,account_name,household_id&order=tx_date,emma_id';
+    const res = await fetch(url, {
+      headers: { 'Authorization': 'Bearer ' + got.jwt,
+                 'Content-Type': 'application/json' }
+    });
+    show('My prototype transactions → HTTP ' + res.status +
+      ' (expect ONLY your fictional household)',
+      { token_diag: got.diag, rows: await readBody(res) });
+  } catch (e) { showError('List transactions', e); }
+});
+
+document.getElementById('txAnonBtn').addEventListener('click', async () => {
+  try {
+    const url = DATA_API_URL.replace(/\/$/, '') +
+      '/prototype_transactions?select=emma_id,amount_pence';
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' }
+    });
+    show('Anonymous transactions test → HTTP ' + res.status +
+      ' (expect 401 or empty — never rows)', await readBody(res));
+  } catch (e) { showError('Anonymous transactions test', e); }
+});
+
 
 // On load: report whether a session already exists (persistence test
 // after closing and reopening the page/browser).
